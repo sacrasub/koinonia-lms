@@ -155,14 +155,25 @@ export const ProfessorGradebook: React.FC<ProfessorGradebookProps> = ({
     setActiveFeedbackModal(null);
   };
 
-  // Filtragem de alunos por busca
+  // Filtragem e ordenação de alunos: quem tem notas lançadas ou pertence à Turma A aparece primeiro
   const filteredStudents = useMemo(() => {
-    if (!searchTerm.trim()) return studentsList;
-    const q = searchTerm.toLowerCase().trim();
-    return studentsList.filter(
-      (s) => s.name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q)
-    );
-  }, [studentsList, searchTerm]);
+    const base = !searchTerm.trim()
+      ? [...studentsList]
+      : studentsList.filter((s) => {
+          const q = searchTerm.toLowerCase().trim();
+          return s.name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q);
+        });
+
+    return base.sort((a, b) => {
+      const aHas = gradesMap[normalizeEmail(a.email)] ? 1 : 0;
+      const bHas = gradesMap[normalizeEmail(b.email)] ? 1 : 0;
+      if (aHas !== bHas) return bHas - aHas;
+      const aTurmaA = a.turmaIdx === 1 ? 1 : 0;
+      const bTurmaA = b.turmaIdx === 1 ? 1 : 0;
+      if (aTurmaA !== bTurmaA) return bTurmaA - aTurmaA;
+      return a.name.localeCompare(b.name, 'pt-BR');
+    });
+  }, [studentsList, searchTerm, gradesMap]);
 
   // Estatísticas Rápidas da Turma
   const classStats = useMemo(() => {

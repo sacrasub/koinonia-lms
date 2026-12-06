@@ -143,7 +143,7 @@ export const AlunoBoletim: React.FC<AlunoBoletimProps> = ({ userEmail, onTabChan
       const studentDisc = getDisciplinasForStudent(normalizedEmail);
       setDisciplinas(studentDisc);
 
-      const grades = await getGradesForStudent(normalizedEmail);
+      const grades = await getGradesForStudent(normalizedEmail, isManualRefresh);
       setGradesMap(grades);
     } catch (e) {
       console.warn('Erro ao carregar dados do boletim:', e);

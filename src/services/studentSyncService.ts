@@ -19,6 +19,7 @@ export interface StudentSyncData {
   av2SimuladoAnswers?: Record<string, 'A' | 'B' | 'C' | 'D'>;
   planoChecklist?: string[];
   livrosLidos?: string[];
+  studentGrades?: Record<string, any>;
   lastSyncedAt?: string;
 }
 
@@ -59,6 +60,7 @@ const RESERVED_NOTES_KEYS = new Set([
   'av2Simulado',
   'planoChecklist',
   'livrosLidos',
+  'grades',
 ]);
 
 const notesDebounceTimers: Record<string, ReturnType<typeof setTimeout>> = {};
@@ -234,6 +236,7 @@ async function loadFromCloud(
       const av2SimuladoAnswers = rawNotes.av2Simulado && typeof rawNotes.av2Simulado === 'object' ? rawNotes.av2Simulado : {};
       const planoChecklist = Array.isArray(rawNotes.planoChecklist) ? rawNotes.planoChecklist : [];
       const livrosLidos = Array.isArray(rawNotes.livrosLidos) ? rawNotes.livrosLidos : [];
+      const studentGrades = rawNotes.grades && typeof rawNotes.grades === 'object' ? rawNotes.grades : undefined;
 
       return {
         completedLessons: row.completed_lessons || {},
@@ -245,6 +248,7 @@ async function loadFromCloud(
         av2SimuladoAnswers,
         planoChecklist,
         livrosLidos,
+        studentGrades,
       };
     }
 
@@ -426,6 +430,7 @@ async function upsertToCloud(
         av2Simulado: mergedAv2Simulado,
         planoChecklist: mergedPlanoChecklist,
         livrosLidos: mergedLivrosLidos,
+        ...(local.studentGrades ? { grades: local.studentGrades } : {}),
       };
 
       if (patch.student_notes !== undefined) fieldsToClear.push('notes');
@@ -464,6 +469,7 @@ async function upsertToCloud(
         av2Simulado: local.av2SimuladoAnswers || {},
         planoChecklist: local.planoChecklist || [],
         livrosLidos: local.livrosLidos || [],
+        ...(local.studentGrades ? { grades: local.studentGrades } : {}),
       };
 
       const fullRow = {
@@ -674,6 +680,13 @@ function readLocalCache(
       const parsedLivros = JSON.parse(livros);
       if (Array.isArray(parsedLivros)) result.livrosLidos = parsedLivros;
     }
+    const grades = localStorage.getItem(`lms_student_grades_v1_${email}`);
+    if (grades) {
+      const parsedGrades = JSON.parse(grades);
+      if (parsedGrades && typeof parsedGrades === 'object') {
+        result.studentGrades = parsedGrades;
+      }
+    }
   } catch (e) {
     console.warn('[StudentSync] Erro ao ler cache local:', e);
   }
@@ -800,6 +813,25 @@ function writeLocalCache(
       `lms_livros_lidos_${email}`,
       JSON.stringify(Array.isArray(data.livrosLidos) ? data.livrosLidos : [])
     );
+  }
+
+  if (data.studentGrades && typeof data.studentGrades === 'object') {
+    let existingGrades: Record<string, any> = {};
+    try {
+      const rawExisting = localStorage.getItem(`lms_student_grades_v1_${email}`);
+      if (rawExisting) existingGrades = JSON.parse(rawExisting);
+    } catch {}
+
+    const mergedGrades: Record<string, any> = { ...existingGrades };
+    for (const [discId, rec] of Object.entries(data.studentGrades)) {
+      const prevRec = mergedGrades[discId];
+      const prevTs = Date.parse(prevRec?.updated_at || '') || 0;
+      const nextTs = Date.parse((rec as any)?.updated_at || '') || 0;
+      if (!prevRec || nextTs >= prevTs) {
+        mergedGrades[discId] = rec;
+      }
+    }
+    safeLocalStorageSet(`lms_student_grades_v1_${email}`, JSON.stringify(mergedGrades));
   }
 }
 
@@ -998,6 +1030,20 @@ export async function fetchStudentData(
         livrosLidos = localLivros;
       }
 
+      const mergedGrades: Record<string, any> = {
+        ...(local.studentGrades || {}),
+      };
+      if (cloud.studentGrades && typeof cloud.studentGrades === 'object') {
+        for (const [discId, rec] of Object.entries(cloud.studentGrades)) {
+          const prevRec = mergedGrades[discId];
+          const prevTs = Date.parse(prevRec?.updated_at || '') || 0;
+          const nextTs = Date.parse((rec as any)?.updated_at || '') || 0;
+          if (!prevRec || nextTs >= prevTs) {
+            mergedGrades[discId] = rec;
+          }
+        }
+      }
+
       const merged = {
         completedLessons,
         lessonAttendanceStatus,
@@ -1008,6 +1054,7 @@ export async function fetchStudentData(
         av2SimuladoAnswers,
         planoChecklist,
         livrosLidos,
+        ...(Object.keys(mergedGrades).length > 0 ? { studentGrades: mergedGrades } : {}),
       };
 
       writeLocalCache(email, merged);
